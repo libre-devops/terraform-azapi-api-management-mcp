@@ -33,20 +33,70 @@ architecture.
 - An MCP server is an API of `type: mcp` on the instance (`Microsoft.ApiManagement/service/apis`),
   its tools are child resources referencing backing operations, and clients connect to
   `https://<gateway>/<path>/mcp`. The feature needs REST API version 2025-09-01-preview or later
-  (the `api_version` variable), and any classic or v2 tier except Consumption.
+  and any classic or v2 tier except Consumption.
+- Every api-version is a variable (`mcp_server_api_version`, `mcp_tool_api_version`,
+  `mcp_policy_api_version`, `product_binding_api_version`), all defaulting to 2025-09-01-preview.
+  `schema_validation_enabled` (default true) has azapi check each body against its embedded
+  schema at plan; azapi refuses an api-version that schema does not know, so 2.11.0 is the floor
+  (2.10.0 refuses 2025-09-01-preview). To move to an api-version newer than your azapi knows,
+  upgrade azapi or set `schema_validation_enabled = false`.
 - `subscription_required` defaults to true: the subscription key is the gateway's front door
   while policies (validate-jwt, header injection from named values) hold the backend's own
   credentials server-side. That split is what makes the gateway an MCP auth adapter: OAuth or
   key inbound, whatever the backend needs outbound.
 - A passthrough server declares no tools (the backend's surface is what clients see) and fails
   at plan if it tries. Transport defaults to streamable with the `/mcp` message endpoint; sse is
-  supported for legacy backends but deprecated upstream.
+  supported for legacy backends but deprecated upstream. `transport` and `endpoints` are refused
+  on a server without `backend_url`, a streamable server takes one endpoint named `message`, an
+  sse server two named `sse` and `message`, and every `uri_template` starts with `/`.
+- `backend_url` is the backend's base URL and each endpoint's `uri_template` the path after it,
+  the split in Microsoft's REST samples (`serviceUrl` plus `uriTemplate`). For an Azure Functions
+  MCP app that is `https://<app>.azurewebsites.net/runtime/webhooks` with the default `/mcp`
+  endpoint, which reaches the app's `/runtime/webhooks/mcp`. This split follows the documented
+  shape and has not been checked against a live gateway.
+- Tools and product bindings are keyed `<server>/<tool>` and `<server>/<product>` (the
+  `tool_ids` output too). API Management names cannot contain `/`, and the module refuses keys
+  that do, so two pairs never share a key.
 - Delete tools before the backing operations they reference; the service enforces the order.
+
+## Sending a backend key from a named value
+
+An Azure Functions MCP app wants its `mcp_extension` system key in `x-functions-key`. Keep the key
+in a secret named value (Key Vault-backed where you can) created outside this module, and add it
+in the passthrough server's policy, so MCP clients only ever hold the gateway's subscription key:
+
+```hcl
+  # In the module call, with the flex-consumption-function-app module as module.function_app:
+  mcp_servers = {
+    func-mcp = {
+      backend_url = "https://${module.function_app.default_hostnames[local.func_name]}/runtime/webhooks"
+      products    = ["starter"]
+
+      policy_xml_content = <<-XML
+        <policies>
+          <inbound>
+            <base />
+            <set-header name="x-functions-key" exists-action="override">
+              <value>{{functions-mcp-key}}</value>
+            </set-header>
+          </inbound>
+          <backend><forward-request /></backend>
+          <outbound><base /></outbound>
+        </policies>
+      XML
+    }
+  }
+```
+
+`functions-mcp-key` is the named value's name; API Management checks the reference when it saves
+the policy, so the named value has to exist first. azure-functions-mcp-server's
+`output_mcp_extension_key` input reads the key into a sensitive output for exactly this. Leave
+the response body alone in policies on an MCP server: reading it breaks the streamed response.
 
 ## Security scan exceptions
 
 CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers live in
-`.trivyignore.yaml`, and every waiver is recorded here. There are currently none.
+`.trivyignore.yaml` (empty for now), and every waiver is recorded here. There are currently none.
 
 | ID | Where | Justification |
 | --- | --- | --- |

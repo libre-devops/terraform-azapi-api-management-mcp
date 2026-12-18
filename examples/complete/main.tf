@@ -3,8 +3,8 @@
 # exposing an operation as a tool with a server-scope rate-limit policy, and a passthrough MCP
 # server for an external MCP backend, both bound to the built-in starter product. The backing
 # API is created with the raw azurerm resource here because the estate api-management-config
-# module releases alongside this one; swap it in once both are on the registry. Uses -002 names
-# so it coexists with the minimal stack in one self-test run.
+# module is not on the registry yet; swap it in once it is. Uses -002 names so it coexists with
+# the minimal stack in one self-test run.
 locals {
   location  = lookup(var.regions, var.loc, "uksouth")
   rg_name   = "rg-${var.short}-${var.loc}-${terraform.workspace}-002"
@@ -48,14 +48,14 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
 
 module "api_management" {
   source  = "libre-devops/api-management/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -70,8 +70,8 @@ module "api_management" {
 }
 
 resource "azurerm_api_management_api" "echo" {
-  resource_group_name = local.rg_name
-  api_management_name = local.apim_name
+  resource_group_name = module.rg.names[local.rg_name]
+  api_management_name = module.api_management.ids_zipmap[local.apim_name].name
 
   name         = "echo-api"
   revision     = "1"
@@ -84,8 +84,6 @@ resource "azurerm_api_management_api" "echo" {
     content_format = "openapi+json"
     content_value  = local.echo_spec
   }
-
-  depends_on = [module.api_management]
 }
 
 module "api_management_mcp" {
@@ -111,8 +109,8 @@ module "api_management_mcp" {
     }
 
     func-passthrough = {
-      description = "Passthrough to a remote MCP server; swap the URL for a real backend (azure-functions-mcp-server's /runtime/webhooks/mcp, for example)."
-      backend_url = "https://func-example.azurewebsites.net/runtime/webhooks/mcp"
+      description = "Passthrough to a remote MCP server; swap the URL for a real backend (azure-functions-mcp-server, for example)."
+      backend_url = "https://func-example.azurewebsites.net/runtime/webhooks"
       products    = ["starter"]
     }
   }

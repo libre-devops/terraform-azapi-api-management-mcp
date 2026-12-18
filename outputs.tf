@@ -14,6 +14,6 @@ output "mcp_server_paths" {
 }
 
 output "tool_ids" {
-  description = "Map of server-tool key to resource id."
+  description = "Map of \"<server>/<tool>\" to resource id."
   value       = { for k, r in azapi_resource.tools : k => r.id }
 }
