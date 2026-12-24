@@ -93,6 +93,24 @@ the policy, so the named value has to exist first. azure-functions-mcp-server's
 `output_mcp_extension_key` input reads the key into a sensitive output for exactly this. Leave
 the response body alone in policies on an MCP server: reading it breaks the streamed response.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `mcp_server_https_only` | `azapi_resource` | Set protocols to https alone, so that keys and tool calls do not cross the network in clear text. |
+| `mcp_server_needs_a_subscription_key` | `azapi_resource` | Set `subscriptionRequired` to true, so that nobody calls the tools without a key. Ignore this if a policy checks callers another way, such as with a token. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Security scan exceptions
 
 CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers live in
